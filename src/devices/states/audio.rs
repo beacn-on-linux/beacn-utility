@@ -89,6 +89,8 @@ pub struct Headphones {
     pub mic_loopback_enabled: bool,
     pub studio_driverless: Option<bool>, // This is backwards at the moment, need to fix that
     pub mic_class_compliant: Option<bool>,
+    pub studio_monitor_link1: bool,
+    pub studio_monitor_link1_volume: u8, // [0..100]
 }
 
 #[derive(Debug, Default, Copy, Clone)]
@@ -432,6 +434,10 @@ impl AudioState {
                 MicHeadphones::StudioDriverless(t) => self.headphones.studio_driverless = Some(t),
                 MicHeadphones::MicClassCompliant(t) => {
                     self.headphones.mic_class_compliant = Some(t)
+                }
+                MicHeadphones::StudioMonitorLink1(t) => self.headphones.studio_monitor_link1 = t,
+                MicHeadphones::StudioMonitorLink1Volume(v) => {
+                    self.headphones.studio_monitor_link1_volume = v.to_inner() as u8
                 }
                 MicHeadphones::MicFromLoopback(t) => self.headphones.mic_loopback_enabled = t,
                 _ => unreachable!(),

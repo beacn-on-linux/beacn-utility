@@ -11,7 +11,7 @@ use beacn_lib::audio::messages::headphones::{
 };
 use beacn_lib::audio::messages::subwoofer::{Subwoofer, SubwooferAmount};
 use beacn_lib::manager::DeviceType;
-use beacn_lib::types::HasRange;
+use beacn_lib::types::{HasRange, Percent};
 use iced::widget::{checkbox, container, radio};
 use iced::widget::{column, row, rule, text};
 use iced::{Alignment, Element, Length, Padding, Task};
@@ -113,6 +113,24 @@ impl ConfigPage for HeadphonesPage {
             .width(Length::Shrink)
             .align_x(Alignment::Center);
 
+        let value = state.headphones.studio_monitor_link1_volume;
+        let range = 0..=100;
+        let volume = draw_range("Volume", value, range, "%", |v| {
+            let msg = Message::Headphones(Headphones::StudioMonitorLink1Volume(Percent(v.into())));
+            ChildMessage::State(msg)
+        });
+
+        let value = state.headphones.studio_monitor_link1;
+        let enabled = checkbox(value).label("Monitor Link 1").on_toggle(|v| {
+            let msg = Message::Headphones(Headphones::StudioMonitorLink1(v));
+            ChildMessage::State(msg)
+        });
+
+        let link1_monitor = column![enabled, rule::horizontal(1.0), volume]
+            .spacing(7.0)
+            .width(Length::Shrink)
+            .align_x(Alignment::Center);
+
         // Headphones EQ
         let value = state.headphones.fx_enabled;
         let enabled = checkbox(value)
@@ -170,32 +188,56 @@ impl ConfigPage for HeadphonesPage {
             .width(Length::Shrink)
             .align_x(Alignment::Start);
 
-        if device_version > beacn_lib::EQ_HEADPHONES_VERSION {
-            row![levels, rule::vertical(1.0), amp_power]
-                .spacing(15)
-                .padding(Padding {
-                    top: 7.0,
-                    bottom: 7.0,
-                    left: 20.0,
-                    right: 00.0,
-                })
-                .into()
+        let row = row![].spacing(15).padding(Padding {
+            top: 7.0,
+            bottom: 7.0,
+            left: 20.0,
+            right: 00.0,
+        });
+        let row = row.push(levels);
+        let row = row.push(rule::vertical(1.0));
+        let row = if device_type == DeviceType::BeacnStudio {
+            let row = row.push(link1_monitor);
+            row.push(rule::vertical(1.0))
         } else {
-            row![
-                levels,
-                rule::vertical(1.0),
-                eq,
-                rule::vertical(1.0),
-                amp_power
-            ]
-            .spacing(15)
-            .padding(Padding {
-                top: 7.0,
-                bottom: 7.0,
-                left: 20.0,
-                right: 00.0,
-            })
-            .into()
-        }
+            row
+        };
+
+        let row = if device_version < beacn_lib::EQ_HEADPHONES_VERSION {
+            let row = row.push(eq);
+            row.push(rule::vertical(1.0))
+        } else {
+            row
+        };
+        let row = row.push(amp_power);
+        row.into()
+
+        // if device_version > beacn_lib::EQ_HEADPHONES_VERSION {
+        //     row![levels, rule::vertical(1.0), amp_power]
+        //         .spacing(15)
+        //         .padding(Padding {
+        //             top: 7.0,
+        //             bottom: 7.0,
+        //             left: 20.0,
+        //             right: 00.0,
+        //         })
+        //         .into()
+        // } else {
+        //     row![
+        //         levels,
+        //         rule::vertical(1.0),
+        //         eq,
+        //         rule::vertical(1.0),
+        //         amp_power
+        //     ]
+        //     .spacing(15)
+        //     .padding(Padding {
+        //         top: 7.0,
+        //         bottom: 7.0,
+        //         left: 20.0,
+        //         right: 00.0,
+        //     })
+        //     .into()
+        // }
     }
 }
