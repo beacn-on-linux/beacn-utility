@@ -9,7 +9,7 @@ use beacn_lib::audio::messages::exciter::{Exciter, ExciterFreq};
 use beacn_lib::audio::messages::mic_setup::{MicGain, MicSetup, StudioMicGain};
 use beacn_lib::manager::DeviceType;
 use beacn_lib::types::{HasRange, Percent};
-use iced::widget::{Space, column, container, row};
+use iced::widget::{Space, checkbox, column, container, row};
 use iced::widget::{rule, text};
 use iced::{Alignment, Element, Length, Padding};
 use std::ops::RangeInclusive;
@@ -117,6 +117,18 @@ impl ConfigPage for MicrophoneSetup {
             .width(Length::Shrink)
             .align_x(Alignment::Center);
 
+        let value = device.mic_setup.phantom;
+        let phantom_power = checkbox(value).label("Phantom Power").on_toggle(|v| {
+            let msg = Message::MicSetup(MicSetup::StudioPhantomPower(v));
+            ChildMessage::State(msg)
+        });
+
+        let phantom = if device.device_definition.device_type == DeviceType::BeacnStudio {
+            column![phantom_power]
+        } else {
+            column![]
+        };
+
         let layout = row![
             mic_gain,
             rule::vertical(1.0),
@@ -125,7 +137,8 @@ impl ConfigPage for MicrophoneSetup {
             bass_layout,
             rule::vertical(1.0),
             exciter_layout,
-            rule::vertical(1.0)
+            rule::vertical(1.0),
+            phantom
         ]
         .spacing(20.0)
         .padding(Padding {
