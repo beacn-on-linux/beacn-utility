@@ -455,8 +455,8 @@ checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
 name = "beacn-lib"
-version = "0.4.4"
-source = "git+https://github.com/beacn-on-linux/beacn-lib.git?tag=v0.4.4#733603b823fbcbca2b48c8c0743984f2c2cb9da9"
+version = "0.4.6"
+source = "git+https://github.com/beacn-on-linux/beacn-lib.git?tag=v0.4.6#a4262153b6f2a8a61c84fbc2b004af2963fe2e6c"
 dependencies = [
  "anyhow",
  "async-io",
