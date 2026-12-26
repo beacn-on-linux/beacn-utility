@@ -15,6 +15,8 @@ use tokio_with_wasm as tokio;
   differences.
 */
 use crate::ManagerMessages;
+#[cfg(target_os = "linux")]
+use crate::devices::monitor_levels::{MonitorStore, is_level_or_link_change};
 use crate::devices::states::audio::AudioState;
 use crate::devices::states::control::ControlState;
 use crate::integrations::pipeweaver::spawn_pipeweaver_handler;
@@ -56,6 +58,10 @@ pub(crate) async fn spawn_device_manager(
 
     // Device state, keyed by location.
     let mut devices: HashMap<DeviceLocation, DeviceEntry> = HashMap::new();
+    #[cfg(target_os = "linux")]
+    let mut monitor_levels = MonitorStore::load()
+        .inspect_err(|e| log::warn!("Could not open linked monitor settings: {e}"))
+        .ok();
 
     // Small List of forwarding tasks
     let (device_event_tx, device_event_rx) = unbounded();
@@ -76,7 +82,21 @@ pub(crate) async fn spawn_device_manager(
     let mut pending_attachments: Vec<(DeviceLocation, DeviceType, Sender<()>)> = vec![];
 
     loop {
+        #[cfg(target_os = "linux")]
+        let monitor_deadline = monitor_levels.as_ref().and_then(MonitorStore::deadline);
         tokio::select! {
+            _ = async {
+                #[cfg(target_os = "linux")]
+                if let Some(deadline) = monitor_deadline {
+                    return tokio::time::sleep_until(deadline).await;
+                }
+                std::future::pending::<()>().await
+            } => {
+                #[cfg(target_os = "linux")]
+                if let Some(store) = &mut monitor_levels {
+                    store.flush(tokio::time::Instant::now());
+                }
+            }
             msg = self_rx.recv_async() => {
                 match msg {
                     Ok(ManagerMessages::Quit) | Err(_) => break,
@@ -106,7 +126,9 @@ pub(crate) async fn spawn_device_manager(
                                 &mut devices,
                                 &mut forwarders,
                                 &device_event_tx,
-                                &event_tx
+                                &event_tx,
+                                #[cfg(target_os = "linux")]
+                                monitor_levels.as_mut(),
                             )
                             .await;
                         }
@@ -144,6 +166,8 @@ pub(crate) async fn spawn_device_manager(
                                 &mut forwarders,
                                 &device_event_tx,
                                 &event_tx,
+                                #[cfg(target_os = "linux")]
+                                monitor_levels.as_mut(),
                             )
                             .await;
                         }
@@ -169,7 +193,7 @@ pub(crate) async fn spawn_device_manager(
             Ok((location, req)) = device_event_rx.recv_async() => {
                 match req {
                     DeviceRequest::Audio(msg) => {
-                        if let Some(DeviceEntry::Audio(dev)) = devices.get(&location) {
+                        if let Some(DeviceEntry::Audio(dev, _device_type)) = devices.get(&location) {
                             match msg {
                                 AudioMessage::Sync => {
                                     event_tx.send_async(DeviceMessage::AudioSyncHandled).await.unwrap();
@@ -192,8 +216,14 @@ pub(crate) async fn spawn_device_manager(
                                     };
 
                                     // Send the response, UI will handle this..
+                                    #[cfg(target_os = "linux")]
+                                    let capture_levels = result.is_ok() && is_level_or_link_change(msg);
                                     let message = DeviceMessage::AudioMessageHandled(location.clone(), msg, result);
                                     event_tx.send_async(message).await.unwrap();
+                                    #[cfg(target_os = "linux")]
+                                    if capture_levels && let Some(store) = &mut monitor_levels {
+                                        store.sync(dev.as_ref(), *_device_type, false).await;
+                                    }
                                 }
 
                                 AudioMessage::SendBulk(msg) => {
@@ -320,6 +350,14 @@ pub(crate) async fn spawn_device_manager(
         }
     }
 
+    #[cfg(target_os = "linux")]
+    if let Some(store) = &mut monitor_levels
+        && let Some(deadline) = store.deadline()
+    {
+        tokio::time::sleep_until(deadline).await;
+        store.flush(tokio::time::Instant::now());
+    }
+
     // For some reason, we're stopping. If the manager channel is still open, tell it to stop.
     let _ = manage_tx.send(HotPlugThreadManagement::Quit);
     debug!("Device Manager Stopped");
@@ -334,6 +372,7 @@ async fn handle_device_attached(
     forwarders: &mut HashMap<DeviceLocation, JoinHandle<()>>,
     device_event_tx: &Sender<(DeviceLocation, DeviceRequest)>,
     event_tx: &Sender<DeviceMessage>,
+    #[cfg(target_os = "linux")] monitor_levels: Option<&mut MonitorStore>,
 ) {
     match device_type {
         DeviceType::BeacnMic | DeviceType::BeacnStudio => {
@@ -373,7 +412,11 @@ async fn handle_device_attached(
 
             // Add this into our device map, and spawn a task to forward its requests
             if let Some(device) = device {
-                devices.insert(location.clone(), DeviceEntry::Audio(device));
+                #[cfg(target_os = "linux")]
+                if let Some(store) = monitor_levels {
+                    store.sync(device.as_ref(), device_type, true).await;
+                }
+                devices.insert(location.clone(), DeviceEntry::Audio(device, device_type));
                 forwarders.insert(
                     location.clone(),
                     spawn_forwarder(location, rx, device_event_tx.clone(), DeviceRequest::Audio),
@@ -525,7 +568,7 @@ fn set_pipeweaver_draw_suspended(devices: &HashMap<DeviceLocation, DeviceEntry>,
 }
 
 enum DeviceEntry {
-    Audio(Box<dyn BeacnAudioDevice>),
+    Audio(Box<dyn BeacnAudioDevice>, DeviceType),
     Control(
         Arc<Box<dyn BeacnControlDevice>>,
         watch::Sender<bool>,
